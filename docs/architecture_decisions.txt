@@ -1,0 +1,52 @@
+UdaConnect - Architecture Decisions
+===================================
+
+Context
+-------
+The POC is a single Flask monolith that handles persons, location ingestion
+and connection lookups in one process. For the MVP the system must absorb a
+large, continuous stream of location data from mobile devices without
+degrading the user-facing website. The monolith is therefore split by
+business capability into independently deployable services, and each
+interaction uses the message passing technique that best fits its traffic
+pattern.
+
+Services
+--------
+- udaconnect-app (React frontend)            - unchanged UI
+- udaconnect-person-api (REST)               - create / list / get persons
+- udaconnect-connection-api (REST)           - find connections (PostGIS query)
+- udaconnect-location-producer (gRPC)        - receives location data from devices
+- Kafka (topic "locations")                  - buffers incoming location events
+- udaconnect-location-consumer (Kafka)       - persists location events to PostgreSQL
+- PostgreSQL + PostGIS                       - shared data store
+
+
+1. REST - Person Service and Connection Service
+-----------------------------------------------
+The frontend already consumes the API over HTTP/JSON, so keeping REST for the
+person and connection endpoints preserves the core functionality with minimal
+frontend change and is easy to test and document (OpenAPI, Postman). Splitting
+the old API into a Person Service and a Connection Service lets the expensive
+PostGIS connection query scale independently from simple person lookups.
+These are low-volume, request/response interactions where a synchronous,
+human-readable protocol is the simplest and most widely supported choice.
+
+2. gRPC - Location ingestion (Location Service)
+-----------------------------------------------
+Mobile devices send small location messages at very high frequency, so the
+ingestion endpoint uses gRPC: its binary Protocol Buffers encoding over HTTP/2
+is smaller and faster than JSON over HTTP/1.1. The .proto file acts as a
+strict, versioned contract between the mobile clients and the backend, so
+malformed location data is rejected at the edge instead of reaching the
+database.
+
+3. Kafka - Asynchronous processing of location data
+---------------------------------------------------
+The Location Service publishes each received location to a Kafka topic
+instead of writing to the database directly, and a separate Location Consumer
+saves the events to PostgreSQL. Kafka acts as a durable buffer that absorbs
+traffic spikes (e.g. thousands of attendees at a conference at once), so
+location data is not lost and the database is not overwhelmed. It also
+decouples receiving data from storing it, so producers and consumers can be
+scaled independently.
