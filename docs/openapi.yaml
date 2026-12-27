@@ -1,0 +1,144 @@
+openapi: 3.0.3
+info:
+  title: UdaConnect REST APIs
+  version: 0.1.0
+  description: >
+    REST endpoints of the UdaConnect microservices. The Person Service runs on
+    port 30001 and the Connection Service on port 30002. Location ingestion uses
+    gRPC and is documented separately in docs/grpc.txt.
+servers:
+  - url: http://localhost:30001
+    description: Person Service
+tags:
+  - name: Persons
+    description: Person Service (port 30001)
+  - name: Connections
+    description: Connection Service (port 30002)
+paths:
+  /api/persons:
+    get:
+      tags: [Persons]
+      summary: List all persons
+      operationId: listPersons
+      responses:
+        "200":
+          description: All registered persons
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
+    post:
+      tags: [Persons]
+      summary: Create a person
+      operationId: createPerson
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPerson"
+      responses:
+        "200":
+          description: The created person, including its generated id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "400":
+          description: The request body does not match the expected fields or types
+  /api/persons/{person_id}:
+    get:
+      tags: [Persons]
+      summary: Get one person
+      operationId: getPerson
+      parameters:
+        - $ref: "#/components/parameters/PersonId"
+      responses:
+        "200":
+          description: The requested person
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+  /api/persons/{person_id}/connection:
+    servers:
+      - url: http://localhost:30002
+        description: Connection Service
+    get:
+      tags: [Connections]
+      summary: Find people who were near a given person
+      description: >
+        Returns the locations of other persons that lie within the given distance
+        of any location recorded for this person in the date range. The same
+        person can appear more than once.
+      operationId: findConnections
+      parameters:
+        - $ref: "#/components/parameters/PersonId"
+        - name: start_date
+          in: query
+          required: true
+          description: Lower bound of the date range (YYYY-MM-DD)
+          schema: {type: string, format: date}
+          example: "2020-01-01"
+        - name: end_date
+          in: query
+          required: true
+          description: Upper bound of the date range (YYYY-MM-DD)
+          schema: {type: string, format: date}
+          example: "2020-12-30"
+        - name: distance
+          in: query
+          required: false
+          description: Maximum distance in meters
+          schema: {type: integer, default: 5}
+      responses:
+        "200":
+          description: Matching connections (an empty list if there are none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Connection"
+        "400":
+          description: start_date or end_date is missing
+components:
+  parameters:
+    PersonId:
+      name: person_id
+      in: path
+      required: true
+      description: Unique ID of the person
+      schema: {type: integer}
+      example: 5
+  schemas:
+    NewPerson:
+      type: object
+      required: [first_name, last_name, company_name]
+      properties:
+        first_name: {type: string, example: Taco}
+        last_name: {type: string, example: Fargo}
+        company_name: {type: string, example: Alpha Omega Upholstery}
+    Person:
+      allOf:
+        - type: object
+          properties:
+            id: {type: integer, example: 5}
+        - $ref: "#/components/schemas/NewPerson"
+    Location:
+      type: object
+      properties:
+        id: {type: integer, example: 34}
+        person_id: {type: integer, example: 6}
+        latitude: {type: string, example: "-122.290883"}
+        longitude: {type: string, example: "37.55363"}
+        creation_time: {type: string, example: "2020-07-07T10:37:06"}
+    Connection:
+      type: object
+      properties:
+        location:
+          $ref: "#/components/schemas/Location"
+        person:
+          $ref: "#/components/schemas/Person"
