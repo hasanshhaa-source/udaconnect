@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+// A single location reading sent by a mobile device.
+message LocationMessage {
+  int32 person_id = 1;      // ID of the person the device belongs to
+  string latitude = 2;      // e.g. "-122.290883"
+  string longitude = 3;     // e.g. "37.55363"
+  string creation_time = 4; // ISO 8601, e.g. "2020-08-15T10:37:06" (empty = now)
+}
+
+// Location ingestion service used by mobile devices.
+service LocationService {
+  // Accepts one location reading and queues it in Kafka for storage.
+  rpc Create(LocationMessage) returns (LocationMessage);
+}
