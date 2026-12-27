@@ -17,7 +17,30 @@ To do so, ***you will refactor this application into a microservice architecture
 * [PostGIS](https://postgis.net/) - Spatial plug-in for PostgreSQL enabling geographic queries]
 * [Vagrant](https://www.vagrantup.com/) - Tool for managing virtual deployed environments
 * [VirtualBox](https://www.virtualbox.org/) - Hypervisor allowing you to run multiple operating systems
+* [gRPC](https://grpc.io/) - Remote procedure calls used to receive location data
+* [Apache Kafka](https://kafka.apache.org/) - Message queue between receiving and storing location data
 * [K3s](https://k3s.io/) - Lightweight distribution of K8s to easily develop against a local cluster
+
+### Architecture
+The original API has been split into microservices. See the [diagram](docs/architecture_design.png) and the [design decisions](docs/architecture_decisions.txt).
+
+| Service | Folder | Role | Address on the host |
+|---|---|---|---|
+| `udaconnect-app` | `modules/frontend` | React website | `http://localhost:30000` |
+| `udaconnect-person-api` | `modules/person-api` | REST: list, get and create persons | `http://localhost:30001` |
+| `udaconnect-connection-api` | `modules/connection-api` | REST: find people who were near a person | `http://localhost:30002` |
+| `udaconnect-location-producer` | `modules/location-producer` | gRPC: receives locations and publishes them to Kafka | `localhost:30003` |
+| `udaconnect-location-consumer` | `modules/location-consumer` | Reads locations from Kafka and stores them in PostgreSQL | none |
+| `kafka` | image `apache/kafka` | Message queue, topic `locations` | none |
+| `postgres` | image `postgis/postgis` | Database | none |
+
+`modules/api` contains the original monolith. It is kept for reference only and is not deployed.
+
+### Documentation
+* [docs/openapi.yaml](docs/openapi.yaml) - OpenAPI documentation of the REST endpoints
+* [docs/postman.json](docs/postman.json) - Postman collection for the REST endpoints
+* [docs/grpc.txt](docs/grpc.txt) - gRPC endpoint and sample request
+* [Pods](docs/pods_screenshot.png) and [services](docs/services_screenshot.png) screenshots
 
 ## Running the app
 The project has been set up such that you should be able to have the project up and running with Kubernetes.
@@ -27,8 +50,8 @@ We will be installing the tools that we'll need to use for getting our environme
 1. [Install Docker](https://docs.docker.com/get-docker/)
 2. [Set up a DockerHub account](https://hub.docker.com/)
 3. [Set up `kubectl`](https://rancher.com/docs/rancher/v2.x/en/cluster-admin/cluster-access/kubectl/)
-4. [Install VirtualBox](https://www.virtualbox.org/wiki/Downloads) with at least version 6.0
-5. [Install Vagrant](https://www.vagrantup.com/docs/installation) with at least version 2.0
+4. [Install VirtualBox](https://www.virtualbox.org/wiki/Downloads) with at least version 7.1.18
+5. [Install Vagrant](https://www.vagrantup.com/docs/installation) with at least version 2.4.9
 
 ### Environment Setup
 To run the application, you will need a K8s cluster running locally and to interface with it via `kubectl`. We will be using Vagrant with VirtualBox to run K3s.
@@ -38,6 +61,8 @@ In this project's root, run `vagrant up`.
 ```bash
 $ vagrant up
 ```
+The virtual machine uses 6 GB of memory and 2 CPUs because Kafka needs more than the starter project did.
+
 The command will take a while and will leverage VirtualBox to load an [openSUSE](https://www.opensuse.org/) OS and automatically install [K3s](https://k3s.io/). When we are taking a break from development, we can run `vagrant suspend` to conserve some ouf our system's resources and `vagrant resume` when we want to bring our resources back up. Some useful vagrant commands can be found in [this cheatsheet](https://gist.github.com/wpscholar/a49594e2e2b918f4d0c4).
 
 #### Set up `kubectl`
@@ -76,44 +101,63 @@ Type `exit` to exit the virtual OS and you will find yourself back in your compu
 Afterwards, you can test that `kubectl` works by running a command like `kubectl describe services`. It should not return any errors.
 
 ### Steps
-1. `kubectl apply -f deployment/db-configmap.yaml` - Set up environment variables for the pods
-2. `kubectl apply -f deployment/db-secret.yaml` - Set up secrets for the pods
-3. `kubectl apply -f deployment/postgres.yaml` - Set up a Postgres database running PostGIS
-4. `kubectl apply -f deployment/udaconnect-api.yaml` - Set up the service and deployment for the API
-5. `kubectl apply -f deployment/udaconnect-app.yaml` - Set up the service and deployment for the web app
-6. `sh scripts/run_db_command.sh <POD_NAME>` - Seed your database against the `postgres` pod. (`kubectl get pods` will give you the `POD_NAME`)
+Run these commands from the project's root.
 
-Manually applying each of the individual `yaml` files is cumbersome but going through each step provides some context on the content of the starter project. In practice, we would have reduced the number of steps by running the command against a directory to apply of the contents: `kubectl apply -f deployment/`.
+1. Deploy everything:
+   ```bash
+   kubectl apply -f deployment/
+   ```
+2. Run `kubectl get pods` until all seven pods are `1/1 Running`. The first start takes several minutes because the images have to be downloaded.
+3. Create the Kafka topic:
+   ```bash
+   kubectl exec deploy/kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic locations --partitions 1 --replication-factor 1
+   ```
+4. Load the sample data. Do this only once, the first time you run the project. Use a Bash terminal, such as Git Bash on Windows, and take the name of the `postgres` pod from `kubectl get pods`:
+   ```bash
+   sh scripts/run_db_command.sh <POD_NAME>
+   ```
 
-Note: The first time you run this project, you will need to seed the database with dummy data. Use the command `sh scripts/run_db_command.sh <POD_NAME>` against the `postgres` pod. (`kubectl get pods` will give you the `POD_NAME`). Subsequent runs of `kubectl apply` for making changes to deployments or services shouldn't require you to seed the database again!
+Kafka has no permanent storage in this development setup. If the topic is missing after the virtual machine restarts, repeat step 3. The database keeps its data.
 
 ### Verifying it Works
-Once the project is up and running, you should be able to see 3 deployments and 3 services in Kubernetes:
-`kubectl get pods` and `kubectl get services` - should both return `udaconnect-app`, `udaconnect-api`, and `postgres`
+`kubectl get pods` should list seven running pods: `kafka`, `postgres`, `udaconnect-app`, `udaconnect-person-api`, `udaconnect-connection-api`, `udaconnect-location-producer` and `udaconnect-location-consumer`.
 
+`kubectl get services` should list the same names except `udaconnect-location-consumer`, which receives no requests, plus the built-in `kubernetes` service.
 
-These pages should also load on your web browser:
-* `http://localhost:30001/` - OpenAPI Documentation
-* `http://localhost:30001/api/` - Base path for API
-* `http://localhost:30000/` - Frontend ReactJS Application
+These pages should load in your web browser:
+* `http://localhost:30000/` - Website. Click a person to see their connections.
+* `http://localhost:30001/` - Person API documentation
+* `http://localhost:30002/` - Connection API documentation
+
+To test the REST endpoints, import `docs/postman.json` into Postman and run the collection.
+
+To test the location flow (gRPC, Kafka, consumer, database):
+```bash
+kubectl exec deploy/udaconnect-location-producer -- python writer.py
+kubectl logs deploy/udaconnect-location-consumer --tail=5
+```
+The log should show a line starting with `Saved location id=`.
 
 #### Deployment Note
-You may notice the odd port numbers being served to `localhost`. [By default, Kubernetes services are only exposed to one another in an internal network](https://kubernetes.io/docs/concepts/services-networking/service/). This means that `udaconnect-app` and `udaconnect-api` can talk to one another. For us to connect to the cluster as an "outsider", we need to a way to expose these services to `localhost`.
+You may notice the odd port numbers being served to `localhost`. [By default, Kubernetes services are only exposed to one another in an internal network](https://kubernetes.io/docs/concepts/services-networking/service/). For example, `kafka` can only be reached by the other services in the cluster. For us to connect to the cluster as an "outsider", we need to a way to expose these services to `localhost`.
 
 Connections to the Kubernetes services have been set up through a [NodePort](https://kubernetes.io/docs/concepts/services-networking/service/#nodeport). (While we would use a technology like an [Ingress Controller](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/) to expose our Kubernetes services in deployment, a NodePort will suffice for development.)
 
 ## Development
 ### New Services
-New services can be created inside of the `modules/` subfolder. You can choose to write something new with Flask, copy and rework the `modules/api` service into something new, or just create a very simple Python application.
-
-As a reminder, each module should have:
-1. `Dockerfile`
-2. Its own corresponding DockerHub repository
-3. `requirements.txt` for `pip` packages
-4. `__init__.py`
+New services can be created inside of the `modules/` subfolder. Each module should have its own `Dockerfile`, `requirements.txt` for `pip` packages (`package.json` for the frontend) and DockerHub repository.
 
 ### Docker Images
-`udaconnect-app` and `udaconnect-api` use docker images from `udacity/nd064-udaconnect-app` and `udacity/nd064-udaconnect-api`. To make changes to the application, build your own Docker image and push it to your own DockerHub repository. Replace the existing container registry path with your own.
+The deployment files use images from the `hasanqaz` DockerHub account. To change a service, build and push your own image, for example:
+```bash
+docker build -t <DOCKERHUB_USER>/udaconnect-person-api:latest modules/person-api
+docker push <DOCKERHUB_USER>/udaconnect-person-api:latest
+```
+Replace the image path in the matching file in `deployment/`, apply it, then restart the service:
+```bash
+kubectl apply -f deployment/udaconnect-person-api.yaml
+kubectl rollout restart deployment udaconnect-person-api
+```
 
 ## Configs and Secrets
 In `deployment/db-secret.yaml`, the secret variable is `d293aW1zb3NlY3VyZQ==`. The value is simply encoded and not encrypted -- this is ***not*** secure! Anyone can decode it to see what it is.
@@ -141,12 +185,5 @@ To manually connect to the database, you will need software compatible with Post
 * CLI users will find [psql](http://postgresguide.com/utilities/psql.html) to be the industry standard.
 * GUI users will find [pgAdmin](https://www.pgadmin.org/) to be a popular open-source solution.
 
-## Architecture Diagrams
-Your architecture diagram should focus on the services and how they talk to one another. For our project, we want the diagram in a `.png` format. Some popular free software and tools to create architecture diagrams:
-1. [Lucidchart](https://www.lucidchart.com/pages/)
-2. [Google Docs](docs.google.com) Drawings (In a Google Doc, _Insert_ - _Drawing_ - _+ New_)
-3. [Diagrams.net](https://app.diagrams.net/)
-
 ## Tips
 * We can access a running Docker container using `kubectl exec -it <pod_id> sh`. From there, we can `curl` an endpoint to debug network issues.
-* The starter project uses Python Flask. Flask doesn't work well with `asyncio` out-of-the-box. Consider using `multiprocessing` to create threads for asynchronous behavior in a standard Flask application.

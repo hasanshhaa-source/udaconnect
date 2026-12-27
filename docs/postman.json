@@ -1,0 +1,185 @@
+{
+  "info": {
+    "name": "UdaConnect",
+    "description": "REST endpoints of the UdaConnect Person and Connection services.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "person_url",
+      "value": "http://localhost:30001"
+    },
+    {
+      "key": "connection_url",
+      "value": "http://localhost:30002"
+    }
+  ],
+  "item": [
+    {
+      "name": "Person Service",
+      "item": [
+        {
+          "name": "List all persons",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Returns a list of persons\", function () { pm.expect(pm.response.json()).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{person_url}}/api/persons",
+              "host": [
+                "{{person_url}}"
+              ],
+              "path": [
+                "api",
+                "persons"
+              ]
+            },
+            "description": "Returns every registered person."
+          },
+          "response": []
+        },
+        {
+          "name": "Get one person",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Returns person 5\", function () { pm.expect(pm.response.json().id).to.eql(5); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{person_url}}/api/persons/5",
+              "host": [
+                "{{person_url}}"
+              ],
+              "path": [
+                "api",
+                "persons",
+                "5"
+              ]
+            },
+            "description": "Returns the person with id 5 (Taco Fargo in the sample data)."
+          },
+          "response": []
+        },
+        {
+          "name": "Create a person",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Returns the new person with an id\", function () { const p = pm.response.json(); pm.expect(p.id).to.be.a(\"number\"); pm.expect(p.first_name).to.eql(\"Test\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{person_url}}/api/persons",
+              "host": [
+                "{{person_url}}"
+              ],
+              "path": [
+                "api",
+                "persons"
+              ]
+            },
+            "description": "Adds a person. Each run adds a new row.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Test\",\n  \"last_name\": \"Attendee\",\n  \"company_name\": \"Example Company\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Connection Service",
+      "item": [
+        {
+          "name": "Find connections of a person",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Returns a list of connections\", function () { pm.expect(pm.response.json()).to.be.an(\"array\").that.is.not.empty; });",
+                  "pm.test(\"Each connection has a person and a location\", function () { pm.response.json().forEach(function (c) { pm.expect(c).to.have.property(\"person\"); pm.expect(c).to.have.property(\"location\"); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{connection_url}}/api/persons/5/connection?start_date=2020-01-01&end_date=2020-12-30&distance=5",
+              "host": [
+                "{{connection_url}}"
+              ],
+              "path": [
+                "api",
+                "persons",
+                "5",
+                "connection"
+              ],
+              "query": [
+                {
+                  "key": "start_date",
+                  "value": "2020-01-01"
+                },
+                {
+                  "key": "end_date",
+                  "value": "2020-12-30"
+                },
+                {
+                  "key": "distance",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Finds people who were within 5 meters of person 5 during 2020."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

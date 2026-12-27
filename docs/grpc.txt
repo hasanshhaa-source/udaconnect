@@ -1,0 +1,84 @@
+UdaConnect - gRPC Documentation
+===============================
+
+The Location Service receives location readings from mobile devices over gRPC
+and publishes them to the Kafka topic "locations". The Location Consumer then
+stores them in PostgreSQL.
+
+Source code : modules/location-producer/server.py
+Contract    : modules/location-producer/location.proto
+Sample client: modules/location-producer/writer.py
+
+
+Address
+-------
+Inside the cluster : udaconnect-location-producer:5005
+From the host      : localhost:30003
+The connection is plaintext (no TLS).
+
+
+Endpoint
+--------
+Service : LocationService
+Method  : Create (LocationMessage) returns (LocationMessage)
+
+Accepts one location reading, queues it in Kafka and returns the accepted
+reading. Storage is asynchronous: a successful reply means the reading was
+accepted for queueing, not that it is already in the database.
+
+
+Message: LocationMessage
+------------------------
+Field          Type    Number  Description
+person_id      int32   1       ID of an existing person. Must be positive.
+latitude       string  2       Number as text, e.g. "-122.290883"
+longitude      string  3       Number as text, e.g. "37.55363"
+creation_time  string  4       ISO 8601, e.g. "2020-08-15T10:37:06".
+                               Optional: the current UTC time is used if empty.
+
+The sample values follow the coordinate order of the project's seed data.
+
+
+Errors
+------
+INVALID_ARGUMENT is returned, with an explanation, when:
+- person_id is not a positive integer
+- latitude or longitude is not a number
+- creation_time is not in ISO 8601 format
+
+
+How to make a sample request
+----------------------------
+Option 1 - from inside the cluster (nothing to install):
+
+    kubectl exec deploy/udaconnect-location-producer -- python writer.py
+
+Expected output:
+
+    Sending sample location to localhost:5005 ...
+    Server accepted location:
+    person_id: 5
+    latitude: "-122.290883"
+    longitude: "37.55363"
+    creation_time: "2020-08-15T10:37:06"
+
+Option 2 - from the host, with Python installed:
+
+    cd modules/location-producer
+    pip install -r requirements.txt
+
+    Bash:        GRPC_TARGET=localhost:30003 python writer.py
+    PowerShell:  $env:GRPC_TARGET="localhost:30003"; python writer.py
+
+Check that the location was stored:
+
+    kubectl logs deploy/udaconnect-location-consumer --tail=5
+
+Expected: a line starting with "Saved location id=".
+
+
+Regenerating the Python code after changing location.proto
+-----------------------------------------------------------
+    cd modules/location-producer
+    pip install grpcio-tools==1.67.0
+    python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. location.proto
